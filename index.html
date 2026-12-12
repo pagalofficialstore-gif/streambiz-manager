@@ -145,6 +145,11 @@
   .empty{color:var(--muted);font-size:14px;padding:28px 0;text-align:center;}
 
   /* ---------- Dashboard ---------- */
+  .dash-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:26px;}
+  .dash-head .subtitle{margin-bottom:0;}
+  .eye-toggle{flex-shrink:0;white-space:nowrap;margin-top:2px;}
+  .eye-toggle svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;}
+  .amt-masked{color:var(--muted);font-variant-numeric:tabular-nums;}
   .dash-grid{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;margin-bottom:14px;}
   .hero{background:linear-gradient(150deg,var(--accent-2) 0%,var(--accent) 55%,#4327c9 100%);color:#fff;border-radius:var(--radius);padding:24px 26px;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden;min-height:188px;}
   .hero::after{content:"";position:absolute;right:-40px;top:-40px;width:200px;height:200px;border-radius:50%;background:rgba(255,255,255,.08);}
@@ -184,6 +189,7 @@
 
   @media(max-width:900px){ .kpi-row{grid-template-columns:repeat(2,1fr);} }
   @media(max-width:640px){
+    .dash-head{margin-bottom:20px;}
     .dash-grid{grid-template-columns:1fr;}
     .hero{min-height:0;padding:20px;}
     .hero .h-value{font-size:36px;}
@@ -2004,7 +2010,17 @@ function bookValue(inv){
 // ============================================================
 // DASHBOARD
 // ============================================================
+// Home screen balances & amounts start hidden by default; toggled per session
+// via the Dashboard eye button (resets to hidden on fresh app open/reload).
+let dashboardAmountsVisible = false;
+
 function viewDashboard(){
+  const show = dashboardAmountsVisible;
+  const maskMoney = CURRENCY + '•••••';
+  const maskAmt = (n)=> show ? fmt(n) : maskMoney;
+  const eyeIcon = show
+    ? '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>'
+    : '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
   const approvedExp = approvedExpenses();
   const inc = totalIncome(DATA.income);
   const exp = totalExpenses(approvedExp);
@@ -2099,18 +2115,23 @@ function viewDashboard(){
   ].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,8);
 
   return `
-    <h1>Dashboard</h1>
-    <div class="subtitle">Overview of your livestream event business</div>
+    <div class="dash-head">
+      <div>
+        <h1>Dashboard</h1>
+        <div class="subtitle">Overview of your livestream event business</div>
+      </div>
+      <button type="button" class="btn secondary small eye-toggle" id="toggleDashboardAmounts" aria-pressed="${show?'true':'false'}" aria-label="${show?'Hide balances and amounts':'Show balances and amounts'}" title="${show?'Hide balances & amounts':'Show balances & amounts'}">${eyeIcon}<span>${show?'Hide':'Show'}</span></button>
+    </div>
 
     <div class="dash-grid">
       <div class="hero">
         <div>
           <div class="h-label">Money at Bank · available now</div>
-          <div class="h-value">${fmt(bankBalance)}</div>
+          <div class="h-value">${maskAmt(bankBalance)}</div>
         </div>
         <div class="h-sub">
-          <div><div class="s-lbl">Net Profit · all time</div><div class="s-val">${fmt(net)}</div></div>
-          <div><div class="s-lbl">Remaining to Recover</div><div class="s-val">${fmt(remainingToRecover)}</div></div>
+          <div><div class="s-lbl">Net Profit · all time</div><div class="s-val">${maskAmt(net)}</div></div>
+          <div><div class="s-lbl">Remaining to Recover</div><div class="s-val">${maskAmt(remainingToRecover)}</div></div>
           <div><div class="s-lbl">Events Logged</div><div class="s-val">${DATA.events.length}</div></div>
           <div>
             <div class="s-lbl">Monthly Target</div>
@@ -2121,22 +2142,22 @@ function viewDashboard(){
         </div>
       </div>
       <div class="side-stack">
-        <div class="card"><div class="card-icon pos"><svg viewBox="0 0 24 24"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg></div><div class="label">Total Income · all time</div><div class="value pos">${fmt(inc)}</div></div>
-        <div class="card"><div class="card-icon neg"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-3-1.6-2 1.6-2-1.6-2 1.6L5 21V3z"></path></svg></div><div class="label">Total Expenses · all time</div><div class="value neg">${fmt(exp+salPaid)}</div></div>
+        <div class="card"><div class="card-icon pos"><svg viewBox="0 0 24 24"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg></div><div class="label">Total Income · all time</div><div class="value pos">${maskAmt(inc)}</div></div>
+        <div class="card"><div class="card-icon neg"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-3-1.6-2 1.6-2-1.6-2 1.6L5 21V3z"></path></svg></div><div class="label">Total Expenses · all time</div><div class="value neg">${maskAmt(exp+salPaid)}</div></div>
       </div>
     </div>
 
     <div class="kpi-row" style="grid-template-columns:repeat(3,1fr);">
-      <div class="card"><div class="card-icon pos"><svg viewBox="0 0 24 24"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg></div><div class="label-row"><div class="label">This Month Income</div>${deltaChip(monthIncome, lmIncome)}</div><div class="value pos">${fmt(monthIncome)}</div></div>
-      <div class="card"><div class="card-icon neg"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-3-1.6-2 1.6-2-1.6-2 1.6L5 21V3z"></path></svg></div><div class="label-row"><div class="label">This Month Expenses</div>${deltaChip(monthExpense+monthSalary, lmExpense)}</div><div class="value neg">${fmt(monthExpense+monthSalary)}</div></div>
-      <div class="card"><div class="card-icon accent"><svg viewBox="0 0 24 24"><path d="M12 2v20M5 7l7-5 7 5M5 7a4 4 0 1 0 0 8M19 7a4 4 0 1 1 0 8"></path></svg></div><div class="label-row"><div class="label">This Month Net</div>${deltaChip(monthNet, lmNet)}</div><div class="value ${monthNet>=0?'pos':'neg'}">${fmt(monthNet)}</div></div>
+      <div class="card"><div class="card-icon pos"><svg viewBox="0 0 24 24"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg></div><div class="label-row"><div class="label">This Month Income</div>${deltaChip(monthIncome, lmIncome)}</div><div class="value pos">${maskAmt(monthIncome)}</div></div>
+      <div class="card"><div class="card-icon neg"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-3-1.6-2 1.6-2-1.6-2 1.6L5 21V3z"></path></svg></div><div class="label-row"><div class="label">This Month Expenses</div>${deltaChip(monthExpense+monthSalary, lmExpense)}</div><div class="value neg">${maskAmt(monthExpense+monthSalary)}</div></div>
+      <div class="card"><div class="card-icon accent"><svg viewBox="0 0 24 24"><path d="M12 2v20M5 7l7-5 7 5M5 7a4 4 0 1 0 0 8M19 7a4 4 0 1 1 0 8"></path></svg></div><div class="label-row"><div class="label">This Month Net</div>${deltaChip(monthNet, lmNet)}</div><div class="value ${show?(monthNet>=0?'pos':'neg'):''}">${maskAmt(monthNet)}</div></div>
     </div>
 
     <div class="panel">
       <div class="panel-head"><h2>Income vs Expenses</h2><span class="note" style="margin:0">Last 6 months</span></div>
       <div class="chart-wrap">
         <svg class="chart" width="100%" viewBox="0 0 ${trend.length*104} 210" preserveAspectRatio="xMidYMid meet">
-          ${[0,0.5,1].map(f=>{const y=20+150*(1-f);return `<line class="grid-line" x1="0" y1="${y}" x2="${trend.length*104}" y2="${y}"></line><text class="axis-lbl" x="0" y="${y-4}">${fmt(Math.round(maxVal*f))}</text>`;}).join('')}
+          ${[0,0.5,1].map(f=>{const y=20+150*(1-f);return `<line class="grid-line" x1="0" y1="${y}" x2="${trend.length*104}" y2="${y}"></line><text class="axis-lbl" x="0" y="${y-4}">${show?fmt(Math.round(maxVal*f)):(CURRENCY+'••••')}</text>`;}).join('')}
           ${trend.map((t,idx)=>{
             const x = idx*104;
             const ih = Math.max(2,Math.round((t.i/maxVal)*150));
@@ -2160,9 +2181,9 @@ function viewDashboard(){
         ${eventProfits.map(r=>`
           <tr>
             <td>${escapeHtml(r.ev.name)}</td>
-            <td>${fmt(r.income)}</td>
-            <td>${fmt(r.expense)}</td>
-            <td class="${r.profit>=0?'amt-pos':'amt-neg'}">${fmt(r.profit)}</td>
+            <td class="${show?'':'amt-masked'}">${maskAmt(r.income)}</td>
+            <td class="${show?'':'amt-masked'}">${maskAmt(r.expense)}</td>
+            <td class="${show?(r.profit>=0?'amt-pos':'amt-neg'):'amt-masked'}">${maskAmt(r.profit)}</td>
           </tr>
         `).join('')}
       </table>`}
@@ -2180,7 +2201,7 @@ function viewDashboard(){
             <td>${escapeHtml(r.category||'')}</td>
             <td>${escapeHtml(r.description||'')}</td>
             <td>${r.eventId?escapeHtml(eventName(r.eventId)):'—'}</td>
-            <td class="${r.kind==='income'?'amt-pos':'amt-neg'}">${r.kind==='income'?'+':'-'}${fmt(r.amount)}</td>
+            <td class="${show?(r.kind==='income'?'amt-pos':'amt-neg'):'amt-masked'}">${show?((r.kind==='income'?'+':'-')+fmt(r.amount)):maskMoney}</td>
           </tr>
         `).join('')}
       </table>`}
@@ -2188,6 +2209,13 @@ function viewDashboard(){
   `;
 }
 function wireDashboard(){
+  const toggleBtn = document.getElementById('toggleDashboardAmounts');
+  if(toggleBtn){
+    toggleBtn.onclick = ()=>{
+      dashboardAmountsVisible = !dashboardAmountsVisible;
+      render();
+    };
+  }
   const link = document.getElementById('editMonthTargetLink');
   if(link){
     link.onclick = (e)=>{
