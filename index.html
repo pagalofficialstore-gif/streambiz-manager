@@ -369,6 +369,7 @@
       <div class="nav-item" data-tab="income"><svg class="nav-ic" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 17 9 11 13 15 21 7"></polyline><polyline points="15 7 21 7 21 13"></polyline></svg><span class="label-text">Income</span><span class="label-short">Income</span></div>
       <div class="nav-item" data-tab="expenses"><svg class="nav-ic" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-1.6-2 1.6-2-1.6-2 1.6L5 21V3z"></path><path d="M8.5 8h7M8.5 12h7M8.5 16h4"></path></svg><span class="label-text">Expenses</span><span class="label-short">Costs</span><span id="expenseNavBadge" class="nav-badge" style="display:none;"></span></div>
       <div class="nav-item nav-more" data-tab="investments"><svg class="nav-ic" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5V8z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg><span class="label-text">Investments</span><span class="label-short">Assets</span><span id="investmentNavBadge" class="nav-badge" style="display:none;"></span></div>
+      <div class="nav-item nav-more" data-tab="profitsplit"><svg class="nav-ic" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg><span class="label-text">Profit Split</span><span class="label-short">Split</span></div>
       <div class="nav-item nav-more" data-tab="staff"><svg class="nav-ic" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"></circle><path d="M3.5 20a5.5 5.5 0 0 1 11 0"></path><path d="M16 5.2a3 3 0 0 1 0 5.6M20.5 20a5.5 5.5 0 0 0-3.8-5.2"></path></svg><span class="label-text">Staff &amp; Salaries</span><span class="label-short">Staff</span></div>
       <div class="nav-item nav-more" data-tab="reports"><svg class="nav-ic" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"></path><rect x="5" y="11" width="3" height="7" rx="1"></rect><rect x="10.5" y="6" width="3" height="12" rx="1"></rect><rect x="16" y="13" width="3" height="5" rx="1"></rect></svg><span class="label-text">Reports</span><span class="label-short">Reports</span></div>
       <div class="nav-item nav-more" data-tab="settings"><svg class="nav-ic" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"></path></svg><span class="label-text">Backup / Settings</span><span class="label-short">Settings</span></div>
@@ -487,7 +488,7 @@ const DEFAULT_INVOICE_SETTINGS = {
 };
 function blankData(){
   return {
-    events:[], income:[], expenses:[], investments:[], staff:[], salaryPayments:[], recurringExpenses:[], bookings:[], canvaClients:[],
+    events:[], income:[], expenses:[], investments:[], profitWithdrawals:[], staff:[], salaryPayments:[], recurringExpenses:[], bookings:[], canvaClients:[],
     settings:{youtubeApiKey:'', monthlyEventTarget:5, cloudSync:{...DEFAULT_CLOUD_SYNC}, sheetSync:{...DEFAULT_SHEET_SYNC}, calendarSync:{...DEFAULT_CALENDAR_SYNC}, invoiceSettings:{...DEFAULT_INVOICE_SETTINGS}},
     eventTypes:[], partners:[], updatedAt: null,
   };
@@ -499,7 +500,7 @@ function blankData(){
 function normalizeData(d){
   d = d && typeof d==='object' ? d : {};
   d.events ||= []; d.income ||= []; d.expenses ||= [];
-  d.investments ||= []; d.staff ||= []; d.salaryPayments ||= [];
+  d.investments ||= []; d.profitWithdrawals ||= []; d.staff ||= []; d.salaryPayments ||= [];
   d.recurringExpenses ||= [];
   d.bookings ||= [];
   d.canvaClients ||= [];
@@ -1584,6 +1585,7 @@ function render(){
     case 'income': main.innerHTML = viewIncome(); wireIncome(); break;
     case 'expenses': main.innerHTML = viewExpenses(); wireExpenses(); break;
     case 'investments': main.innerHTML = viewInvestments(); wireInvestments(); break;
+    case 'profitsplit': main.innerHTML = viewProfitSplit(); wireProfitSplit(); break;
     case 'staff': main.innerHTML = viewStaff(); wireStaff(); break;
     case 'reports': main.innerHTML = viewReports(); wireReports(); break;
     case 'settings': main.innerHTML = viewSettings(); wireSettings(); break;
@@ -2010,6 +2012,40 @@ function bookValue(inv){
 // ============================================================
 // DASHBOARD
 // ============================================================
+/**
+ * Computes all-time revenue, operating costs, net profit, and actual cash at bank
+ * so Dashboard, Profit Split, and Cash at Bank stay consistent.
+ */
+function computeFinancialSummary(){
+  const approvedExp = approvedExpenses();
+  const inc = totalIncome(DATA.income);
+  const exp = totalExpenses(approvedExp);
+  const salPaid = DATA.salaryPayments.reduce((s,p)=>s+Number(p.amount||0),0);
+  const net = inc - exp - salPaid;
+  // Money actually left in the bank: income minus every rupee that left the
+  // business's own cash — expenses, salaries, profit-funded investments,
+  // partner capital repayments, and partner profit withdrawals — plus cash back
+  // in from selling off equipment.
+  const approvedInv = approvedInvestments();
+  const profitFundedInvestments = approvedInv
+    .filter(i=>i.type!=='repayment' && i.type!=='sale' && i.fundingSource==='profit')
+    .reduce((s,i)=>s+Number(i.cost||0),0);
+  const partnerRepayments = approvedInv
+    .filter(i=>i.type==='repayment')
+    .reduce((s,i)=>s+Number(i.cost||0),0);
+  const saleProceeds = approvedInv
+    .filter(i=>i.type==='sale')
+    .reduce((s,i)=>s+Number(i.cost||0),0);
+  const profitWithdrawals = (DATA.profitWithdrawals||[])
+    .reduce((s,w)=>s+Number(w.amount||0),0);
+  const bankBalance = inc - exp - salPaid - profitFundedInvestments - partnerRepayments - profitWithdrawals + saleProceeds;
+  const partnerInvestedGross = approvedInv
+    .filter(i=>i.type!=='repayment' && i.fundingSource==='partner')
+    .reduce((s,i)=>s+Number(i.cost||0),0);
+  const remainingToRecover = Math.max(0, partnerInvestedGross - partnerRepayments - bankBalance);
+  return {approvedExp, inc, exp, salPaid, net, profitFundedInvestments, partnerRepayments, saleProceeds, profitWithdrawals, bankBalance, partnerInvestedGross, remainingToRecover};
+}
+
 // Home screen balances & amounts start hidden by default; toggled per session
 // via the Dashboard eye button (resets to hidden on fresh app open/reload).
 let dashboardAmountsVisible = false;
@@ -2021,41 +2057,7 @@ function viewDashboard(){
   const eyeIcon = show
     ? '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>'
     : '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
-  const approvedExp = approvedExpenses();
-  const inc = totalIncome(DATA.income);
-  const exp = totalExpenses(approvedExp);
-  const invCost = approvedInvestments().filter(i=>i.type!=='repayment' && i.type!=='sale').reduce((s,i)=>s+Number(i.cost||0),0);
-  const salPaid = DATA.salaryPayments.reduce((s,p)=>s+Number(p.amount||0),0);
-  const net = inc - exp - salPaid;
-  // Money actually left in the bank: income minus every rupee that left the
-  // business's own cash — expenses, salaries, any investment paid for out
-  // of profit, and any partner repayments (capital returned to a partner
-  // from profit) — plus cash back in from selling off equipment. Investments
-  // funded directly by a partner's own money are NOT subtracted here, since
-  // that cash never came out of the business account. Repayments don't
-  // affect Net Profit — they're a capital distribution, not an operating
-  // expense. Sale proceeds likewise don't affect Net Profit — selling an
-  // asset isn't operating income.
-  const profitFundedInvestments = approvedInvestments()
-    .filter(i=>i.type!=='repayment' && i.type!=='sale' && i.fundingSource==='profit')
-    .reduce((s,i)=>s+Number(i.cost||0),0);
-  const partnerRepayments = approvedInvestments()
-    .filter(i=>i.type==='repayment')
-    .reduce((s,i)=>s+Number(i.cost||0),0);
-  const saleProceeds = approvedInvestments()
-    .filter(i=>i.type==='sale')
-    .reduce((s,i)=>s+Number(i.cost||0),0);
-  const bankBalance = inc - exp - salPaid - profitFundedInvestments - partnerRepayments + saleProceeds;
-  // "Remaining to Recover": total capital partners ever put in, minus
-  // whatever's already been repaid to them, minus what's currently sitting
-  // as cash at bank (since that cash is available and could be used to repay
-  // them at any time). Shrinks both as repayments happen and as cash builds
-  // up; floored at 0 since a negative "amount left to recover" isn't
-  // meaningful.
-  const partnerInvestedGross = approvedInvestments()
-    .filter(i=>i.type!=='repayment' && i.fundingSource==='partner')
-    .reduce((s,i)=>s+Number(i.cost||0),0);
-  const remainingToRecover = Math.max(0, partnerInvestedGross - partnerRepayments - bankBalance);
+  const {approvedExp, inc, exp, salPaid, net, bankBalance, remainingToRecover} = computeFinancialSummary();
 
   const now = new Date();
   const ymKey = (d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
@@ -4267,6 +4269,404 @@ function bindInvForm(rec){
 }
 
 // ============================================================
+// PROFIT SPLIT & WITHDRAWALS (40% / 40% / 20%)
+// ============================================================
+let splitMonth = todayStr().slice(0, 7);
+
+function round2(n){
+  return Math.round((Number(n)||0) * 100) / 100;
+}
+function stepMonth(ym, delta){
+  const [y, m] = (ym || todayStr().slice(0,7)).split('-').map(Number);
+  const d = new Date(y, (m - 1) + delta, 1);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+function monthEndStr(ym){
+  const [y, m] = (ym || todayStr().slice(0,7)).split('-').map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  return `${y}-${String(m).padStart(2,'0')}-${String(lastDay).padStart(2,'0')}`;
+}
+/**
+ * Returns the partner split allocation percentages: 40% per partner for 2 partners
+ * and 20% retained in bank (or 80% split evenly when >2 partners).
+ */
+function getPartnerSplitRules(){
+  const names = (DATA.partners||[]).map(p=>p.name).filter(Boolean);
+  if(names.length === 0) return { partners: [], bankPct: 100 };
+  if(names.length === 1) return { partners: [{name: names[0], pct: 40}], bankPct: 60 };
+  if(names.length === 2){
+    return { partners: [{name: names[0], pct: 40}, {name: names[1], pct: 40}], bankPct: 20 };
+  }
+  const each = round2(80 / names.length);
+  const partners = names.map((name, idx)=>({
+    name,
+    pct: idx === names.length - 1 ? round2(80 - each * (names.length - 1)) : each,
+  }));
+  return { partners, bankPct: 20 };
+}
+/**
+ * Splits a positive profit pool according to the partner/bank percentages,
+ * ensuring partner shares + bank reserve sum exactly to the pool.
+ */
+function allocateProfitPool(pool, rules){
+  const distributable = Math.max(0, Number(pool)||0);
+  const shares = rules.partners.map(p=>({
+    name: p.name,
+    pct: p.pct,
+    amount: round2(distributable * (p.pct / 100)),
+  }));
+  const partnerSum = shares.reduce((s,p)=>s+p.amount, 0);
+  const bankAmount = round2(Math.max(0, distributable - partnerSum));
+  return { distributable, shares, bankAmount };
+}
+/**
+ * Computes monthly totals, per-partner earned/withdrawn/remaining split,
+ * and day-by-day cumulative split progression for the given YYYY-MM month.
+ */
+function computeMonthProfitBreakdown(ym){
+  const rules = getPartnerSplitRules();
+  const approvedExp = approvedExpenses();
+  const incRows = DATA.income.filter(r=>monthKey(r.date)===ym);
+  const expRows = approvedExp.filter(r=>monthKey(r.date)===ym);
+  const salRows = DATA.salaryPayments.filter(r=>monthKey(r.date)===ym);
+
+  const monthInc = totalIncome(incRows);
+  const monthExp = totalExpenses(expRows);
+  const monthSal = salRows.reduce((s,r)=>s+Number(r.amount||0), 0);
+  const monthCosts = monthExp + monthSal;
+  const monthNet = round2(monthInc - monthCosts);
+  const alloc = allocateProfitPool(monthNet, rules);
+
+  const monthWithdrawals = (DATA.profitWithdrawals||[]).filter(w=>w.month===ym);
+  const partnerSummary = alloc.shares.map(sh=>{
+    const withdrawn = round2(monthWithdrawals.filter(w=>w.partner===sh.name).reduce((s,w)=>s+Number(w.amount||0), 0));
+    const remaining = round2(Math.max(0, sh.amount - withdrawn));
+    return { ...sh, withdrawn, remaining };
+  });
+
+  // Aggregate by exact date to show day-by-day running cumulative split.
+  const byDate = {};
+  const ensureDay = (dt)=>{ if(!byDate[dt]) byDate[dt] = {date:dt, inc:0, exp:0}; return byDate[dt]; };
+  incRows.forEach(r=>{ if(r.date) ensureDay(r.date).inc += Number(r.amount||0); });
+  expRows.forEach(r=>{ if(r.date) ensureDay(r.date).exp += Number(r.amount||0); });
+  salRows.forEach(r=>{ if(r.date) ensureDay(r.date).exp += Number(r.amount||0); });
+
+  let cumInc = 0, cumExp = 0;
+  const dailyAsc = Object.values(byDate)
+    .sort((a,b)=>a.date.localeCompare(b.date))
+    .map(d=>{
+      cumInc += d.inc;
+      cumExp += d.exp;
+      const dayNet = round2(d.inc - d.exp);
+      const cumNet = round2(cumInc - cumExp);
+      const dayAlloc = allocateProfitPool(cumNet, rules);
+      return { ...d, dayNet, cumNet, dayAlloc };
+    });
+
+  return {
+    ym, rules, monthInc, monthExp, monthSal, monthCosts, monthNet,
+    distributable: alloc.distributable,
+    bankAmount: alloc.bankAmount,
+    partnerSummary,
+    dailyRows: dailyAsc.slice().reverse(),
+  };
+}
+function viewProfitSplit(){
+  const ym = splitMonth || todayStr().slice(0,7);
+  const data = computeMonthProfitBreakdown(ym);
+  const summary = computeFinancialSummary();
+  const withdrawals = (DATA.profitWithdrawals||[]).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const totalWithdrawnAllTime = round2(withdrawals.reduce((s,w)=>s+Number(w.amount||0), 0));
+  const today = todayStr();
+  const curYm = today.slice(0,7);
+  const partnerTotalCols = data.partnerSummary.map(p=>`<th>${escapeHtml(p.name)} (${p.pct}%)</th>`).join('');
+  const allTimePartnerLine = data.rules.partners.map(p=>{
+    const tot = round2(withdrawals.filter(w=>w.partner===p.name).reduce((s,w)=>s+Number(w.amount||0), 0));
+    return `<span><b>${escapeHtml(p.name)}:</b> ${fmt(tot)} withdrawn all-time</span>`;
+  }).join(' &nbsp;·&nbsp; ');
+
+  return `
+    <h1>Profit Split &amp; Withdrawals</h1>
+    <div class="subtitle">Live 40% / 40% / 20% partner profit split — updated daily, settled at month-end</div>
+
+    <div class="toolbar">
+      <div class="cal-nav">
+        <button class="icon-btn" id="splitPrevMonth" type="button" title="Previous month">‹</button>
+        <input id="splitMonthInput" type="month" value="${ym}" style="width:auto;min-width:150px;padding:8px 12px;">
+        <button class="icon-btn" id="splitNextMonth" type="button" title="Next month">›</button>
+        ${ym!==curYm?'<button class="btn secondary small" id="splitThisMonth" type="button">This Month</button>':''}
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button class="btn secondary" id="addWithdrawalBtn" type="button">+ Withdraw Profit</button>
+        <button class="btn" id="settleMonthBtn" type="button">✓ Month-End Settlement</button>
+      </div>
+    </div>
+
+    ${data.rules.partners.length===0 ? '<div class="panel"><div class="empty">No partners configured yet. Add partners in Backup / Settings first.</div></div>' : ''}
+
+    <div class="cards">
+      <div class="card">
+        <div class="label">${escapeHtml(monthLabel(ym))} Net Profit</div>
+        <div class="value ${data.monthNet>=0?'pos':'neg'}">${fmt(data.monthNet)}</div>
+        <div class="note" style="margin-top:4px;">${fmt(data.monthInc)} in − ${fmt(data.monthCosts)} out</div>
+      </div>
+      ${data.partnerSummary.map(p=>`
+      <div class="card">
+        <div class="label">${escapeHtml(p.name)} · ${p.pct}% Share</div>
+        <div class="value pos">${fmt(p.remaining)}</div>
+        <div class="note" style="margin-top:4px;">${fmt(p.amount)} earned${p.withdrawn>0?` − ${fmt(p.withdrawn)} withdrawn`:''}</div>
+        <div style="margin-top:10px;"><button class="btn small secondary" data-quickwithdraw="${escapeHtml(p.name)}" type="button">Withdraw</button></div>
+      </div>`).join('')}
+      <div class="card">
+        <div class="label">Keep in Bank · ${data.rules.bankPct}%</div>
+        <div class="value">${fmt(data.bankAmount)}</div>
+        <div class="note" style="margin-top:4px;">Money at Bank now: ${fmt(summary.bankBalance)}</div>
+      </div>
+    </div>
+
+    ${data.monthNet<=0?`<div class="note" style="margin-bottom:16px;">No positive net profit in ${escapeHtml(monthLabel(ym))} yet — partner split amounts stay at ${fmt(0)} until monthly income exceeds expenses &amp; salaries.</div>`:''}
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Day-by-Day Running Split · ${escapeHtml(monthLabel(ym))}</h2>
+        <span class="note" style="margin:0">Auto-updates from daily income, expenses &amp; salaries</span>
+      </div>
+      ${data.dailyRows.length===0 ? `<div class="empty">No income, expenses, or salary payments logged in ${escapeHtml(monthLabel(ym))} yet.</div>` : `
+      <table>
+        <tr><th>Date</th><th>Day In</th><th>Day Out</th><th>Day Net</th><th>Month Net (Cum.)</th>${partnerTotalCols}<th>Bank (${data.rules.bankPct}%)</th></tr>
+        ${data.dailyRows.map(d=>{
+          const isToday = d.date === today;
+          return `
+          <tr>
+            <td>${d.date}${isToday?' <span class="pill income">Today</span>':''}</td>
+            <td class="amt-pos">${fmt(d.inc)}</td>
+            <td class="amt-neg">${fmt(d.exp)}</td>
+            <td class="${d.dayNet>=0?'amt-pos':'amt-neg'}">${d.dayNet>=0?'+':''}${fmt(d.dayNet)}</td>
+            <td class="${d.cumNet>=0?'amt-pos':'amt-neg'}">${fmt(d.cumNet)}</td>
+            ${d.dayAlloc.shares.map(sh=>`<td><b>${fmt(sh.amount)}</b></td>`).join('')}
+            <td>${fmt(d.dayAlloc.bankAmount)}</td>
+          </tr>`;
+        }).join('')}
+      </table>`}
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Profit Withdrawal History</h2>
+        <span class="note" style="margin:0">Total withdrawn all-time: <b>${fmt(totalWithdrawnAllTime)}</b></span>
+      </div>
+      ${allTimePartnerLine ? `<div class="note" style="margin:0 0 14px;">${allTimePartnerLine}</div>` : ''}
+      ${withdrawals.length===0 ? '<div class="empty">No profit withdrawals recorded yet. Use "Month-End Settlement" at month end or "+ Withdraw Profit" anytime.</div>' : `
+      <table>
+        <tr><th>Date</th><th>For Month</th><th>Partner</th><th>Amount</th><th>Notes</th><th></th></tr>
+        ${withdrawals.map(w=>`
+          <tr>
+            <td>${w.date||''}</td>
+            <td>${w.month?`<span class="pill">${escapeHtml(monthLabel(w.month))}</span>`:'<span class="note" style="margin:0">General</span>'}</td>
+            <td><b>${escapeHtml(w.partner||'')}</b></td>
+            <td class="amt-neg">-${fmt(w.amount)}</td>
+            <td>${escapeHtml(w.notes||'')}</td>
+            <td class="row-actions">
+              <button class="btn small secondary" data-editw="${w.id}" type="button">Edit</button>
+              <button class="btn danger" data-delw="${w.id}" type="button">Delete</button>
+            </td>
+          </tr>`).join('')}
+      </table>`}
+    </div>
+  `;
+}
+function withdrawalFormHtml(rec, defaultMonth, prefillAmount){
+  rec = rec || {
+    id: null,
+    date: defaultMonth===todayStr().slice(0,7) ? todayStr() : monthEndStr(defaultMonth),
+    month: defaultMonth || todayStr().slice(0,7),
+    partner: (DATA.partners[0] && DATA.partners[0].name) || '',
+    amount: prefillAmount !== undefined ? prefillAmount : '',
+    notes: '',
+  };
+  return `
+    <h3>${rec.id?'Edit Profit Withdrawal':'Record Profit Withdrawal'}</h3>
+    <div class="note" style="margin-bottom:12px;">Deducts from Money at Bank (and Cash at Bank Ledger) without changing business Net Profit.</div>
+    <div class="form-grid">
+      <div><label>Withdrawal Date</label><input id="pw_date" type="date" value="${rec.date}"></div>
+      <div><label>For Profit Month (optional)</label><input id="pw_month" type="month" value="${rec.month||''}"></div>
+    </div>
+    <div class="form-grid" style="margin-top:10px;">
+      <div><label>Partner</label><select id="pw_partner">${partnerOptionsHtml(rec.partner)}</select></div>
+      <div><label>Amount (${CURRENCY})</label><input id="pw_amount" type="number" step="0.01" min="0" value="${rec.amount}"></div>
+    </div>
+    <label style="margin-top:10px;">Notes</label>
+    <textarea id="pw_notes" placeholder="e.g. Month-end 40% share transfer via UPI...">${escapeHtml(rec.notes||'')}</textarea>
+    <div style="margin-top:16px;display:flex;gap:10px;justify-content:flex-end;">
+      <button class="btn secondary" id="cancelBtn" type="button">Cancel</button>
+      <button class="btn" id="savePwBtn" type="button">Save Withdrawal</button>
+    </div>
+  `;
+}
+function bindWithdrawalForm(rec){
+  document.getElementById('cancelBtn').onclick = closeModal;
+  const partnerSelect = document.getElementById('pw_partner');
+  let lastPartner = partnerSelect.value;
+  partnerSelect.addEventListener('change', ()=>{
+    if(partnerSelect.value === '__add_new__'){
+      const name = prompt('New partner name:');
+      const trimmed = (name||'').trim();
+      if(trimmed){
+        const pin = (prompt(`Set a 4-digit PIN for ${trimmed}:`)||'').trim();
+        const added = ensurePartner(trimmed, pin);
+        partnerSelect.innerHTML = partnerOptionsHtml(added);
+        partnerSelect.value = added;
+        lastPartner = added;
+      } else {
+        partnerSelect.value = lastPartner;
+      }
+    } else {
+      lastPartner = partnerSelect.value;
+    }
+  });
+  document.getElementById('savePwBtn').onclick = ()=>{
+    const date = document.getElementById('pw_date').value;
+    const month = document.getElementById('pw_month').value;
+    const partner = partnerSelect.value;
+    const amount = parseFloat(document.getElementById('pw_amount').value);
+    const notes = document.getElementById('pw_notes').value.trim();
+    if(!date){ alert('Please choose a withdrawal date.'); return; }
+    if(!partner || partner==='__add_new__'){ alert('Please select a partner.'); return; }
+    if(!Number.isFinite(amount) || amount <= 0){ alert('Please enter a withdrawal amount greater than 0.'); return; }
+    DATA.profitWithdrawals ||= [];
+    if(rec){
+      const idx = DATA.profitWithdrawals.findIndex(w=>w.id===rec.id);
+      if(idx >= 0){
+        DATA.profitWithdrawals[idx] = {...DATA.profitWithdrawals[idx], date, month, partner, amount: round2(amount), notes};
+      }
+    } else {
+      DATA.profitWithdrawals.push({id: uid(), date, month, partner, amount: round2(amount), notes});
+    }
+    save(); closeModal(); render();
+  };
+}
+function settlementFormHtml(ym){
+  const data = computeMonthProfitBreakdown(ym);
+  const summary = computeFinancialSummary();
+  const defaultDate = ym===todayStr().slice(0,7) ? todayStr() : monthEndStr(ym);
+  return `
+    <h3>Month-End Settlement · ${escapeHtml(monthLabel(ym))}</h3>
+    <div class="note" style="margin-bottom:12px;">
+      Month Net Profit: <b>${fmt(data.monthNet)}</b> · Retained in Bank (${data.rules.bankPct}%): <b>${fmt(data.bankAmount)}</b><br>
+      Current Money at Bank: <b>${fmt(summary.bankBalance)}</b>
+    </div>
+    ${data.partnerSummary.length===0 ? '<div class="empty">No partners configured.</div>' : `
+    <div class="form-grid">
+      <div><label>Settlement Date</label><input id="settle_date" type="date" value="${defaultDate}"></div>
+      <div><label>Profit Month</label><input type="text" value="${escapeHtml(monthLabel(ym))}" disabled></div>
+    </div>
+    ${data.partnerSummary.map((p, idx)=>`
+      <div style="margin-top:10px;">
+        <label>${escapeHtml(p.name)} (${p.pct}% share: ${fmt(p.amount)}${p.withdrawn>0?`, already withdrawn: ${fmt(p.withdrawn)}`:''})</label>
+        <input type="number" step="0.01" min="0" data-settle-partner="${escapeHtml(p.name)}" id="settle_amt_${idx}" value="${p.remaining}">
+      </div>
+    `).join('')}
+    <label style="margin-top:10px;">Notes</label>
+    <textarea id="settle_notes">Month-end ${data.rules.partners.map(p=>p.pct+'%').join('/')} profit settlement — ${monthLabel(ym)}</textarea>
+    <div class="note" id="settlePreview" style="margin-top:10px;"></div>
+    <div style="margin-top:16px;display:flex;gap:10px;justify-content:flex-end;">
+      <button class="btn secondary" id="cancelBtn" type="button">Cancel</button>
+      <button class="btn" id="confirmSettleBtn" type="button">Confirm Settlement</button>
+    </div>`}
+  `;
+}
+function bindSettlementForm(ym){
+  document.getElementById('cancelBtn').onclick = closeModal;
+  const confirmBtn = document.getElementById('confirmSettleBtn');
+  if(!confirmBtn) return;
+  const summary = computeFinancialSummary();
+  const inputs = [...document.querySelectorAll('[data-settle-partner]')];
+  const preview = document.getElementById('settlePreview');
+  function updatePreview(){
+    const total = round2(inputs.reduce((s,el)=>s+Math.max(0, parseFloat(el.value)||0), 0));
+    const afterBank = round2(summary.bankBalance - total);
+    preview.innerHTML = `Total payout now: <b>${fmt(total)}</b> · Money at Bank after settlement: <b style="color:${afterBank>=0?'var(--pos)':'var(--neg)'};">${fmt(afterBank)}</b>`;
+  }
+  inputs.forEach(el=>el.addEventListener('input', updatePreview));
+  updatePreview();
+
+  confirmBtn.onclick = ()=>{
+    const date = document.getElementById('settle_date').value;
+    const notes = document.getElementById('settle_notes').value.trim();
+    if(!date){ alert('Please choose a settlement date.'); return; }
+    const entries = inputs.map(el=>({
+      partner: el.dataset.settlePartner,
+      amount: round2(Math.max(0, parseFloat(el.value)||0)),
+    })).filter(x=>x.amount > 0);
+    if(entries.length === 0){
+      alert('Enter at least one partner withdrawal amount greater than 0.');
+      return;
+    }
+    const total = round2(entries.reduce((s,x)=>s+x.amount, 0));
+    if(total > summary.bankBalance && !confirm(`Total payout (${fmt(total)}) exceeds Money at Bank (${fmt(summary.bankBalance)}). Record anyway?`)){
+      return;
+    }
+    const batchId = uid();
+    DATA.profitWithdrawals ||= [];
+    entries.forEach(e=>{
+      DATA.profitWithdrawals.push({id: uid(), date, month: ym, partner: e.partner, amount: e.amount, notes, batchId});
+    });
+    save(); closeModal(); render();
+  };
+}
+function wireProfitSplit(){
+  const ym = splitMonth || todayStr().slice(0,7);
+  document.getElementById('splitPrevMonth').onclick = ()=>{ splitMonth = stepMonth(ym, -1); render(); };
+  document.getElementById('splitNextMonth').onclick = ()=>{ splitMonth = stepMonth(ym, 1); render(); };
+  const thisBtn = document.getElementById('splitThisMonth');
+  if(thisBtn) thisBtn.onclick = ()=>{ splitMonth = todayStr().slice(0,7); render(); };
+  document.getElementById('splitMonthInput').onchange = (e)=>{
+    if(e.target.value){ splitMonth = e.target.value; render(); }
+  };
+  document.getElementById('addWithdrawalBtn').onclick = ()=>{
+    openModal(withdrawalFormHtml(null, ym));
+    bindWithdrawalForm(null);
+  };
+  document.getElementById('settleMonthBtn').onclick = ()=>{
+    openModal(settlementFormHtml(ym));
+    bindSettlementForm(ym);
+  };
+  document.querySelectorAll('[data-quickwithdraw]').forEach(btn=>{
+    btn.onclick = ()=>{
+      const partner = btn.dataset.quickwithdraw;
+      const data = computeMonthProfitBreakdown(ym);
+      const pInfo = data.partnerSummary.find(p=>p.name===partner);
+      const stub = {
+        id: null,
+        date: ym===todayStr().slice(0,7) ? todayStr() : monthEndStr(ym),
+        month: ym,
+        partner,
+        amount: pInfo && pInfo.remaining > 0 ? pInfo.remaining : '',
+        notes: `${monthLabel(ym)} profit withdrawal`,
+      };
+      openModal(withdrawalFormHtml(stub, ym));
+      bindWithdrawalForm(null);
+    };
+  });
+  document.querySelectorAll('[data-editw]').forEach(btn=>{
+    btn.onclick = ()=>{
+      const rec = (DATA.profitWithdrawals||[]).find(w=>w.id===btn.dataset.editw);
+      if(!rec) return;
+      openModal(withdrawalFormHtml(rec, ym));
+      bindWithdrawalForm(rec);
+    };
+  });
+  document.querySelectorAll('[data-delw]').forEach(btn=>{
+    btn.onclick = ()=>{
+      if(confirm('Delete this profit withdrawal? The amount will be added back to Money at Bank.')){
+        DATA.profitWithdrawals = (DATA.profitWithdrawals||[]).filter(w=>w.id!==btn.dataset.delw);
+        save(); render();
+      }
+    };
+  });
+}
+
+// ============================================================
 // STAFF & SALARIES
 // ============================================================
 function viewStaff(){
@@ -4828,6 +5228,10 @@ function cashAtBankTransactions(){
   });
   approvedInvestments().filter(i=>i.type==='repayment').forEach(i=>{
     rows.push({date:i.date, particular: 'Partner Repayment: '+(i.partner||''), debit:Number(i.cost||0), credit:0});
+  });
+  (DATA.profitWithdrawals||[]).forEach(w=>{
+    const mLbl = w.month ? (' ('+monthLabel(w.month)+')') : '';
+    rows.push({date:w.date, particular: 'Profit Withdrawal: '+(w.partner||'')+mLbl, debit:Number(w.amount||0), credit:0});
   });
   approvedInvestments().filter(i=>i.type==='sale').forEach(i=>{
     rows.push({date:i.date, particular: i.item || 'Equipment Sale', debit:0, credit:Number(i.cost||0)});
